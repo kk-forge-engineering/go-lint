@@ -104,10 +104,10 @@ func prepare(args []string) error {
 		return err
 	}
 	register.Plugin("layers", func(any) (register.LinterPlugin, error) {
-		return layersPlugin{layers: layersUseCases}, nil
+		return plugin{analyzer: layersUseCases.Analyzer(), loadMode: register.LoadModeTypesInfo}, nil
 	})
 	register.Plugin("doccomments", func(any) (register.LinterPlugin, error) {
-		return docCommentsPlugin{docComments: doccomments.New(doccomments.Options{})}, nil
+		return plugin{analyzer: doccomments.New(doccomments.Options{}).Analyzer(), loadMode: register.LoadModeSyntax}, nil
 	})
 	os.Args = slices.Concat([]string{os.Args[0], args[0], "--config", file}, args[1:])
 	return nil
@@ -181,31 +181,15 @@ func moduleRoot() (string, error) {
 	}
 }
 
-// layersPlugin hands golangci-lint the layers analyzer.
-type layersPlugin struct {
-	layers *layers.UseCases
+type plugin struct {
+	analyzer *analysis.Analyzer
+	loadMode string
 }
 
-func (plugin layersPlugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{plugin.layers.Analyzer()}, nil
+func (p plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
+	return []*analysis.Analyzer{p.analyzer}, nil
 }
 
-// GetLoadMode asks golangci-lint for type information. The analyzer resolves imports, names and
-// calls through the type information.
-func (layersPlugin) GetLoadMode() string {
-	return register.LoadModeTypesInfo
-}
-
-// docCommentsPlugin hands golangci-lint the doccomments analyzer.
-type docCommentsPlugin struct {
-	docComments *doccomments.UseCases
-}
-
-func (plugin docCommentsPlugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{plugin.docComments.Analyzer()}, nil
-}
-
-// GetLoadMode asks golangci-lint for the syntax alone. The analyzer reads only the comments.
-func (docCommentsPlugin) GetLoadMode() string {
-	return register.LoadModeSyntax
+func (p plugin) GetLoadMode() string {
+	return p.loadMode
 }
