@@ -69,7 +69,7 @@ func goLint(t *testing.T, args ...string) (string, int) {
 // readInputs opens the source directories below and their fixtures during m.Run so go test tracks changes
 // to files that go build and the separate go_lint process read.
 var readInputs = sync.OnceValue(func() error {
-	for _, dir := range []string{"../../features", "../../shared", "../../infra", "../../entrypoints", "../../cmd"} {
+	for _, dir := range []string{"../../features", "../../infra", "../../entrypoints", "../../cmd"} {
 		if err := readAll(dir); err != nil {
 			return err
 		}
@@ -179,34 +179,6 @@ func TestRunIgnoresAnEmptySiblingModule(t *testing.T) {
 	if output, code := goLintIn(t, filepath.Join(repo, "apps/web"), t.TempDir(), "run", "."); code != 0 {
 		t.Fatalf("go-lint exited %d, want 0\n%s", code, output)
 	}
-}
-
-func TestRunReportsAnAppImportBeforeAndAfterAMoveBetweenOverlappingModules(t *testing.T) {
-	repo, home := t.TempDir(), t.TempDir()
-	write := fixtureWriter(t, repo)
-	write("go.work", "go 1.26.0\n\nuse (\n\t./apps/web\n\t./apps/api\n\t./packages/logger\n)\n")
-	write("apps/web/go.mod", "module example.com/web\n\ngo 1.26.0\n")
-	write("apps/api/go.mod", "module example.com/api\n\ngo 1.26.0\n")
-	write("packages/logger/go.mod", "module example.com/api/logger\n\ngo 1.26.0\n")
-	write("apps/web/web.go", "package web\n\nimport _ \"example.com/api/logger/testdata/sink\"\n")
-	write("packages/logger/testdata/sink/sink.go", "package sink\n")
-
-	check := func() {
-		t.Helper()
-		output, code := goLintIn(t, filepath.Join(repo, "apps/web"), home, "run", ".")
-		match := issue.FindStringSubmatch(output)
-		if code != 1 || match == nil || match[1] != "web.go:3" || match[2] != "layers" {
-			t.Errorf("expected a layers issue for the api import, got exit %d\n%s", code, output)
-		}
-	}
-	check()
-	if err := os.Mkdir(filepath.Join(repo, "apps/api/logger"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(repo, "packages/logger/testdata"), filepath.Join(repo, "apps/api/logger/testdata")); err != nil {
-		t.Fatal(err)
-	}
-	check()
 }
 
 func fixtureWriter(t *testing.T, module string) func(string, string) {

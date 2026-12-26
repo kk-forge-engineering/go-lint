@@ -3,19 +3,19 @@ package coverage
 
 import (
 	"io"
+	"path"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/cover"
-
-	"github.com/kk-forge-engineering/go-lint/v6/shared/testkit"
 )
 
-// Measured returns the packages whose statements count toward the total: every package but a test kit, a package
-// at `<name>/<name>_testing` that runs only under the tests.
+// Measured returns the packages whose statements count toward the total: every package but a test kit, the package
+// `<name>_testing`. A test kit runs only under the tests, so its statements would count against the code it serves.
 func (*UseCases) Measured(packages []string) []string {
 	var measured []string
 	for _, importPath := range packages {
-		if !testkit.IsDir(importPath) {
+		if !strings.HasSuffix(path.Base(importPath), "_testing") {
 			measured = append(measured, importPath)
 		}
 	}
