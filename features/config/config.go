@@ -12,8 +12,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/modfile"
-
-	"github.com/kk-forge-engineering/go-lint/v6/shared/metadata"
 )
 
 // fileName is the file at the Go module root that holds the project's exclusions.
@@ -75,7 +73,7 @@ func (*UseCases) For(module fs.FS, importsKey string) ([]byte, error) {
 // own, and gci groups it apart, so where one such module imports another, go_lint run refuses what go_lint fmt
 // writes.
 func modulePath(module fs.FS) (string, error) {
-	data, err := metadata.ReadFile(module, "go.mod")
+	data, err := fs.ReadFile(module, "go.mod")
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +90,7 @@ func modulePath(module fs.FS) (string, error) {
 
 // readExclusions returns the exclusions in go_lint.yml, or none when the file does not exist.
 func readExclusions(module fs.FS) ([]exclusion, error) {
-	data, err := metadata.ReadFile(module, fileName)
+	data, err := fs.ReadFile(module, fileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

@@ -18,7 +18,6 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/kk-forge-engineering/go-lint/v6/shared/metadata"
 	"github.com/kk-forge-engineering/go-lint/v6/shared/testkit"
 )
 
@@ -212,7 +211,7 @@ func moduleOf(dir string) (goModule, error) {
 		return found.(goModule), nil
 	}
 	for root := dir; ; root = filepath.Dir(root) {
-		data, err := metadata.ReadFile(os.DirFS(root), "go.mod")
+		data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 		if err == nil {
 			module := goModule{root: root, path: modfile.ModulePath(data)}
 			if repo := repositoryOf(root); repo != "" {
@@ -221,11 +220,8 @@ func moduleOf(dir string) (goModule, error) {
 			modules.Store(dir, module)
 			return module, nil
 		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return goModule{}, fmt.Errorf("read %s: %w", filepath.Join(root, "go.mod"), err)
-		}
-		if filepath.Dir(root) == root {
-			return goModule{}, fmt.Errorf("no go.mod above %s: %w", dir, err)
+		if !errors.Is(err, os.ErrNotExist) || filepath.Dir(root) == root {
+			return goModule{}, err
 		}
 	}
 }

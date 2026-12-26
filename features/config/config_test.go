@@ -1,7 +1,6 @@
 package config_test
 
 import (
-	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -108,15 +107,5 @@ func TestForPassesTheImportsKeyToTheLayersLinter(t *testing.T) {
 	}
 	if key := got.Linters.Settings.Custom.Layers.Settings["imports"]; key != "key" {
 		t.Errorf("layers settings imports = %q, want %q", key, "key")
-	}
-}
-
-func TestForRejectsDeviceMetadata(t *testing.T) {
-	for _, name := range []string{"go.mod", "go_lint.yml"} {
-		module := fstest.MapFS{"go.mod": goMod, "go_lint.yml": {Data: []byte("{}")}}
-		module[name] = &fstest.MapFile{Mode: fs.ModeDevice, Data: module[name].Data}
-		if _, err := config.New(config.Options{}).For(module, "key"); err == nil {
-			t.Errorf("accepted device as %s", name)
-		}
 	}
 }

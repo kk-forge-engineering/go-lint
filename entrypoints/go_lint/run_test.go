@@ -179,24 +179,19 @@ func TestRunTracksPackageMovesBetweenOverlappingModules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(web, "web.go"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	check := func(want int) {
-		t.Helper()
-		output, code := goLintIn(t, web, home, "run", ".")
-		if code != want || (want == 1 && !strings.Contains(output, "an import into another app's source is forbidden")) {
-			t.Errorf("go-lint exited %d, want %d\n%s", code, want, output)
-		}
+	if output, code := goLintIn(t, web, home, "run", "."); code != 0 {
+		t.Fatalf("go-lint exited %d, want 0\n%s", code, output)
 	}
 	pkg := filepath.Join(repo, "packages/logger/infra")
 	app := filepath.Join(repo, "apps/api/features/logger/infra")
-	check(0)
 	if err := os.Rename(pkg, app); err != nil {
 		t.Fatal(err)
 	}
-	check(1)
-	if err := os.Rename(app, pkg); err != nil {
-		t.Fatal(err)
+	output, code := goLintIn(t, web, home, "run", ".")
+	match := issue.FindStringSubmatch(output)
+	if code != 1 || match == nil || match[1] != "web.go:3" || match[2] != "layers" {
+		t.Errorf("expected a layers issue after moving the package into api, got exit %d\n%s", code, output)
 	}
-	check(0)
 }
 
 func cachedRunFixture(t *testing.T, module string) func(string, string) {

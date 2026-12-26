@@ -12,8 +12,6 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
-
-	"github.com/kk-forge-engineering/go-lint/v6/shared/metadata"
 )
 
 // unitKind tells an app from a package by the folder that holds its Go module, as architecture/core.md lays out a
@@ -62,7 +60,7 @@ func modulesOf(repo string) map[string]unit {
 				continue
 			}
 			dir := filepath.Join(repo, string(kind), entry.Name())
-			data, err := metadata.ReadFile(os.DirFS(dir), "go.mod")
+			data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 			if err == nil {
 				units[modfile.ModulePath(data)] = unit{kind: kind, root: dir}
 			}
