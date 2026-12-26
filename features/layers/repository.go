@@ -92,10 +92,22 @@ func (m goModule) owner(importPath string) string {
 }
 
 func (u unit) hasPackage(dir string) bool {
-	files, _ := os.ReadDir(filepath.Join(u.root, dir))
-	return slices.ContainsFunc(files, func(file os.DirEntry) bool {
-		return !file.IsDir() && !isIgnoredName(file.Name()) && strings.HasSuffix(file.Name(), ".go")
-	})
+	root := u.root
+	for part := range strings.SplitSeq(dir, "/") {
+		if part == "" {
+			continue
+		}
+		root = filepath.Join(root, part)
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			return false
+		}
+	}
+	files, _ := os.ReadDir(root)
+	return slices.ContainsFunc(files, isGoFile)
+}
+
+func isGoFile(file os.DirEntry) bool {
+	return !file.IsDir() && !isIgnoredName(file.Name()) && strings.HasSuffix(file.Name(), ".go")
 }
 
 // checkAppImports reports each import of another app's module. Another app's source is forbidden: code two apps use
@@ -139,11 +151,32 @@ func checkPackageEnvironment(pass *analysis.Pass, file *ast.File) {
 	})
 }
 
-// repositoryKey lists module kinds and paths for the analyzer cache.
+// repositoryKey includes packages under longer module paths. Moving one to the shorter
+// module changes its owner even when its import path and contents stay the same.
 func repositoryKey(units map[string]unit) string {
 	var text strings.Builder
 	for _, modulePath := range slices.Sorted(maps.Keys(units)) {
-		text.WriteString("module " + string(units[modulePath].kind) + " " + modulePath + "\n")
+		u := units[modulePath]
+		text.WriteString("module " + string(u.kind) + " " + modulePath + "\n")
+		for parent := range units {
+			if strings.HasPrefix(modulePath, parent+"/") {
+				writePackages(&text, u.root, modulePath)
+				break
+			}
+		}
 	}
 	return text.String()
+}
+
+func writePackages(text *strings.Builder, dir, importPath string) {
+	entries, _ := os.ReadDir(dir)
+	if slices.ContainsFunc(entries, isGoFile) {
+		text.WriteString("package " + importPath + "\n")
+	}
+	for _, entry := range entries {
+		child := filepath.Join(dir, entry.Name())
+		if entry.IsDir() && !isSkippedDir(child, entry.Name()) {
+			writePackages(text, child, importPath+"/"+entry.Name())
+		}
+	}
 }

@@ -169,6 +169,36 @@ func TestRunReplacesAConfigurationFileFoundInItsCache(t *testing.T) {
 	}
 }
 
+func TestRunTracksPackageMovesBetweenOverlappingModules(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	if err := os.CopyFS(repo, os.DirFS("../../features/layers/testdata/repo")); err != nil {
+		t.Fatal(err)
+	}
+	web := filepath.Join(repo, "apps/web")
+	source := "package web\n\nimport _ \"example.com/repo/api/features/logger/infra/sink\"\n"
+	if err := os.WriteFile(filepath.Join(web, "web.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		output, code := goLintIn(t, web, home, "run", ".")
+		if code != want || (want == 1 && !strings.Contains(output, "an import into another app's source is forbidden")) {
+			t.Errorf("go-lint exited %d, want %d\n%s", code, want, output)
+		}
+	}
+	pkg := filepath.Join(repo, "packages/logger/infra")
+	app := filepath.Join(repo, "apps/api/features/logger/infra")
+	check(0)
+	if err := os.Rename(pkg, app); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := os.Rename(app, pkg); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}
+
 func cachedRunFixture(t *testing.T, module string) func(string, string) {
 	t.Helper()
 	write := func(path, content string) {
