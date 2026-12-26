@@ -169,34 +169,49 @@ func TestRunReplacesAConfigurationFileFoundInItsCache(t *testing.T) {
 	}
 }
 
-func TestRunTracksPackageMovesBetweenOverlappingModules(t *testing.T) {
-	repo, home := t.TempDir(), t.TempDir()
-	if err := os.CopyFS(repo, os.DirFS("../../features/layers/testdata/repo")); err != nil {
-		t.Fatal(err)
-	}
-	web := filepath.Join(repo, "apps/web")
-	source := "package web\n\nimport _ \"example.com/repo/api/features/logger/infra/sink\"\n"
-	if err := os.WriteFile(filepath.Join(web, "web.go"), []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if output, code := goLintIn(t, web, home, "run", "."); code != 0 {
+func TestRunIgnoresAnEmptySiblingModule(t *testing.T) {
+	repo := t.TempDir()
+	write := fixtureWriter(t, repo)
+	write("go.work", "go 1.26.0\n\nuse ./apps/web\n")
+	write("apps/unused/go.mod", "")
+	write("apps/web/go.mod", "module example.com/web\n\ngo 1.26.0\n")
+	write("apps/web/web.go", "package web\n\nimport _ \"fmt\"\n")
+	if output, code := goLintIn(t, filepath.Join(repo, "apps/web"), t.TempDir(), "run", "."); code != 0 {
 		t.Fatalf("go-lint exited %d, want 0\n%s", code, output)
-	}
-	pkg := filepath.Join(repo, "packages/logger/infra")
-	app := filepath.Join(repo, "apps/api/features/logger/infra")
-	if err := os.Rename(pkg, app); err != nil {
-		t.Fatal(err)
-	}
-	output, code := goLintIn(t, web, home, "run", ".")
-	match := issue.FindStringSubmatch(output)
-	if code != 1 || match == nil || match[1] != "web.go:3" || match[2] != "layers" {
-		t.Errorf("expected a layers issue after moving the package into api, got exit %d\n%s", code, output)
 	}
 }
 
-func cachedRunFixture(t *testing.T, module string) func(string, string) {
+func TestRunReportsAnAppImportBeforeAndAfterAMoveBetweenOverlappingModules(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	write := fixtureWriter(t, repo)
+	write("go.work", "go 1.26.0\n\nuse (\n\t./apps/web\n\t./apps/api\n\t./packages/logger\n)\n")
+	write("apps/web/go.mod", "module example.com/web\n\ngo 1.26.0\n")
+	write("apps/api/go.mod", "module example.com/api\n\ngo 1.26.0\n")
+	write("packages/logger/go.mod", "module example.com/api/logger\n\ngo 1.26.0\n")
+	write("apps/web/web.go", "package web\n\nimport _ \"example.com/api/logger/testdata/sink\"\n")
+	write("packages/logger/testdata/sink/sink.go", "package sink\n")
+
+	check := func() {
+		t.Helper()
+		output, code := goLintIn(t, filepath.Join(repo, "apps/web"), home, "run", ".")
+		match := issue.FindStringSubmatch(output)
+		if code != 1 || match == nil || match[1] != "web.go:3" || match[2] != "layers" {
+			t.Errorf("expected a layers issue for the api import, got exit %d\n%s", code, output)
+		}
+	}
+	check()
+	if err := os.Mkdir(filepath.Join(repo, "apps/api/logger"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(repo, "packages/logger/testdata"), filepath.Join(repo, "apps/api/logger/testdata")); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func fixtureWriter(t *testing.T, module string) func(string, string) {
 	t.Helper()
-	write := func(path, content string) {
+	return func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(module, path)), 0o755); err != nil {
 			t.Fatal(err)
@@ -205,6 +220,11 @@ func cachedRunFixture(t *testing.T, module string) func(string, string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func cachedRunFixture(t *testing.T, module string) func(string, string) {
+	t.Helper()
+	write := fixtureWriter(t, module)
 	write("go.mod", "module example.com/shift\n\ngo 1.26.0\n")
 	write("entities/user/user.go", "package user\n")
 	write("features/b/b.go", "package b\n\nimport _ \"example.com/shift/entities/user\"\n")

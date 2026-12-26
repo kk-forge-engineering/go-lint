@@ -119,7 +119,7 @@ func checkFile(pass *analysis.Pass, module goModule, dir string, file *ast.File,
 		if !isInfra {
 			checkEnvironment(pass, *from, file)
 		}
-		if isInfra && module.units[module.path].kind == packageUnit {
+		if isInfra && isPackageModule(module.root) {
 			checkPackageEnvironment(pass, file)
 		}
 		if from.layer == "features" && from.dir == from.module && !isGenerated(pass, file) {
@@ -197,9 +197,8 @@ func allFiles(pass *analysis.Pass) []*ast.File {
 }
 
 type goModule struct {
-	root  string
-	path  string
-	units map[string]unit
+	root string
+	path string
 }
 
 // modules caches the Go module that moduleOf found for each folder.
@@ -214,9 +213,6 @@ func moduleOf(dir string) (goModule, error) {
 		data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 		if err == nil {
 			module := goModule{root: root, path: modfile.ModulePath(data)}
-			if repo := repositoryOf(root); repo != "" {
-				module.units = modulesOf(repo)
-			}
 			modules.Store(dir, module)
 			return module, nil
 		}
@@ -228,9 +224,6 @@ func moduleOf(dir string) (goModule, error) {
 
 // inside returns an import path's folder from the Go module root, or false when the path is outside the Go module.
 func (m goModule) inside(importPath string) (string, bool) {
-	if m.units != nil && m.owner(importPath) != m.path {
-		return "", false
-	}
 	if importPath == m.path {
 		return ".", true
 	}
