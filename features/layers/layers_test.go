@@ -67,3 +67,17 @@ func TestImportsKeyIgnoresDeviceInPlaceOfSiblingModule(t *testing.T) {
 		t.Errorf("ImportsKey = %q, %v, want %q", got, err, want)
 	}
 }
+
+func TestImportsKeyRejectsNonregularGoModInsideParentModule(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/parent\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(root, "child")
+	if err := os.MkdirAll(filepath.Join(child, "go.mod"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := layers.New(layers.Options{}).ImportsKey(child); err == nil {
+		t.Fatal("ImportsKey ignored a directory named go.mod")
+	}
+}

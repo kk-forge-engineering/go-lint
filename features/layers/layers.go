@@ -2,6 +2,7 @@
 package layers
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -72,8 +73,11 @@ func run(pass *analysis.Pass) (any, error) {
 		// The loop skips a file outside any Go module. The go tool writes cgo's files and
 		// a test binary's main package into its build cache, outside the layers.
 		found, err := moduleOf(filepath.Dir(name))
-		if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		rel, err := filepath.Rel(found.root, filepath.Dir(name))
 		if err != nil {
@@ -116,7 +120,7 @@ func checkFile(pass *analysis.Pass, module goModule, dir string, file *ast.File,
 		if !isInfra {
 			checkEnvironment(pass, *from, file)
 		}
-		if isInfra && isPackageModule(module.root) {
+		if isInfra && module.units[module.path].kind == packageUnit {
 			checkPackageEnvironment(pass, file)
 		}
 		if from.layer == "features" && from.dir == from.module && !isGenerated(pass, file) {
@@ -194,8 +198,9 @@ func allFiles(pass *analysis.Pass) []*ast.File {
 }
 
 type goModule struct {
-	root string
-	path string
+	root  string
+	path  string
+	units map[string]unit
 }
 
 // modules caches the Go module that moduleOf found for each folder.
@@ -210,17 +215,26 @@ func moduleOf(dir string) (goModule, error) {
 		data, err := metadata.ReadFile(os.DirFS(root), "go.mod")
 		if err == nil {
 			module := goModule{root: root, path: modfile.ModulePath(data)}
+			if repo := repositoryOf(root); repo != "" {
+				module.units = modulesOf(repo)
+			}
 			modules.Store(dir, module)
 			return module, nil
 		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return goModule{}, fmt.Errorf("read %s: %w", filepath.Join(root, "go.mod"), err)
+		}
 		if filepath.Dir(root) == root {
-			return goModule{}, fmt.Errorf("no go.mod above %s", dir)
+			return goModule{}, fmt.Errorf("no go.mod above %s: %w", dir, err)
 		}
 	}
 }
 
 // inside returns an import path's folder from the Go module root, or false when the path is outside the Go module.
 func (m goModule) inside(importPath string) (string, bool) {
+	if m.units != nil && m.owner(importPath) != m.path {
+		return "", false
+	}
 	if importPath == m.path {
 		return ".", true
 	}

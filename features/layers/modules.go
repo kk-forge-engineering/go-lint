@@ -258,7 +258,7 @@ func (*UseCases) ImportsKey(root string) (string, error) {
 	for _, feature := range slices.Sorted(maps.Keys(ports)) {
 		text.WriteString("port " + feature + ":" + strings.Join(ports[feature], ",") + "\n")
 	}
-	text.WriteString(repositoryKey(module.root))
+	text.WriteString(repositoryKey(module.units))
 	sum := sha256.Sum256([]byte(text.String()))
 	return hex.EncodeToString(sum[:]), nil
 }

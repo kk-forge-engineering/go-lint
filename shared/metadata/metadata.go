@@ -1,4 +1,4 @@
-// Package metadata reads repository metadata without opening devices or named pipes.
+// Package metadata reads repository metadata.
 package metadata
 
 import (
@@ -6,7 +6,7 @@ import (
 	"io/fs"
 )
 
-// ReadFile follows links only to regular files.
+// ReadFile checks for a regular file before reading.
 func ReadFile(root fs.FS, name string) ([]byte, error) {
 	info, err := fs.Stat(root, name)
 	if err != nil {

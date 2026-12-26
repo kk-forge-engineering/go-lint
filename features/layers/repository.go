@@ -28,36 +28,33 @@ const (
 // unit is the app or package of a monorepo that a Go module is.
 type unit struct {
 	kind unitKind
-	// repo is the folder that holds apps/ and packages/.
-	repo string
+	root string
 }
 
-// unitOf returns the app or package that the Go module at root is, or false when its go.mod sits outside apps/<name>/
-// and packages/<name>/ of a folder with a go.work. A single repository cloned under a folder named apps or packages
-// has no go.work above it there, so its siblings stay out of its checks.
-func unitOf(root string) (unit, bool) {
+// repositoryOf returns the workspace root for modules under apps/<name> or packages/<name>.
+func repositoryOf(root string) string {
 	kind := unitKind(filepath.Base(filepath.Dir(root)))
-	repo := filepath.Dir(filepath.Dir(root))
 	if kind != appUnit && kind != packageUnit {
-		return unit{}, false
+		return ""
 	}
+	repo := filepath.Dir(filepath.Dir(root))
 	if _, err := os.Stat(filepath.Join(repo, "go.work")); err != nil {
-		return unit{}, false
+		return ""
 	}
-	return unit{kind: kind, repo: repo}, true
+	return repo
 }
 
-// repositoryModules caches, for each repository folder, the kind of each Go module under its apps/ and packages/ by
+// repositoryModules caches, for each repository folder, each Go module under its apps/ and packages/ by
 // the module's path.
 var repositoryModules sync.Map
 
-// modulesOf returns the kind of each Go module under a repository's apps/ and packages/, by the path its go.mod
+// modulesOf returns each Go module under a repository's apps/ and packages/, by the path its go.mod
 // declares. A folder without a readable go.mod is no Go module and is left out.
-func modulesOf(repo string) map[string]unitKind {
+func modulesOf(repo string) map[string]unit {
 	if found, isFound := repositoryModules.Load(repo); isFound {
-		return found.(map[string]unitKind)
+		return found.(map[string]unit)
 	}
-	kinds := map[string]unitKind{}
+	units := map[string]unit{}
 	for _, kind := range []unitKind{appUnit, packageUnit} {
 		entries, _ := os.ReadDir(filepath.Join(repo, string(kind)))
 		for _, entry := range entries {
@@ -67,57 +64,58 @@ func modulesOf(repo string) map[string]unitKind {
 			dir := filepath.Join(repo, string(kind), entry.Name())
 			data, err := metadata.ReadFile(os.DirFS(dir), "go.mod")
 			if err == nil {
-				kinds[modfile.ModulePath(data)] = kind
+				units[modfile.ModulePath(data)] = unit{kind: kind, root: dir}
 			}
 		}
 	}
-	repositoryModules.Store(repo, kinds)
-	return kinds
+	repositoryModules.Store(repo, units)
+	return units
 }
 
-// appImported returns the path of the app module an import path sits in, or "" when it sits in none.
-func appImported(kinds map[string]unitKind, importPath string) string {
-	for {
-		switch kinds[importPath] {
-		case appUnit:
-			return importPath
-		case packageUnit:
-			return ""
+// owner checks for Go files only where module paths overlap. A shorter path can
+// supply a package missing from the module with the longer path.
+func (m goModule) owner(importPath string) string {
+	owner := ""
+	for prefix := importPath; ; {
+		if _, exists := m.units[prefix]; exists {
+			if owner != "" && m.units[owner].hasPackage(strings.TrimPrefix(importPath, owner)) {
+				return owner
+			}
+			owner = prefix
 		}
-		slash := strings.LastIndexByte(importPath, '/')
+		slash := strings.LastIndexByte(prefix, '/')
 		if slash < 0 {
-			return ""
+			return owner
 		}
-		importPath = importPath[:slash]
+		prefix = prefix[:slash]
 	}
+}
+
+func (u unit) hasPackage(dir string) bool {
+	files, _ := os.ReadDir(filepath.Join(u.root, dir))
+	return slices.ContainsFunc(files, func(file os.DirEntry) bool {
+		return !file.IsDir() && !isIgnoredName(file.Name()) && strings.HasSuffix(file.Name(), ".go")
+	})
 }
 
 // checkAppImports reports each import of another app's module. Another app's source is forbidden: code two apps use
 // moves into a package, and a package imports no app.
 func checkAppImports(pass *analysis.Pass, module goModule, file *ast.File) {
-	from, isUnit := unitOf(module.root)
-	if !isUnit {
+	if module.units == nil {
 		return
 	}
-	kinds := modulesOf(from.repo)
 	for _, spec := range file.Imports {
 		importPath, _ := strconv.Unquote(spec.Path.Value)
-		app := appImported(kinds, importPath)
+		owner := module.owner(importPath)
 		switch {
-		case app == "" || app == module.path:
-		case from.kind == packageUnit:
+		case owner == module.path || module.units[owner].kind != appUnit:
+		case module.units[module.path].kind == packageUnit:
 			pass.Reportf(spec.Pos(), "a package imports no app (%s)", importPath)
 		default:
 			pass.Reportf(spec.Pos(), "an import into another app's source is forbidden (%s): "+
 				"move the code both apps use into a package", importPath)
 		}
 	}
-}
-
-// isPackageModule returns whether the Go module at root sits under packages/<name>/ of a folder with a go.work.
-func isPackageModule(root string) bool {
-	found, isUnit := unitOf(root)
-	return isUnit && found.kind == packageUnit
 }
 
 // checkPackageEnvironment reports each read of the environment in a package's infra. Each app's composition root
@@ -141,17 +139,11 @@ func checkPackageEnvironment(pass *analysis.Pass, file *ast.File) {
 	})
 }
 
-// repositoryKey returns a line per Go module under the repository's apps/ and packages/ when the Go module at root is
-// one of them, so a cache of results changes whenever a module there changes its path.
-func repositoryKey(root string) string {
-	found, isUnit := unitOf(root)
-	if !isUnit {
-		return ""
-	}
-	kinds := modulesOf(found.repo)
+// repositoryKey lists module kinds and paths for the analyzer cache.
+func repositoryKey(units map[string]unit) string {
 	var text strings.Builder
-	for _, modulePath := range slices.Sorted(maps.Keys(kinds)) {
-		text.WriteString("module " + string(kinds[modulePath]) + " " + modulePath + "\n")
+	for _, modulePath := range slices.Sorted(maps.Keys(units)) {
+		text.WriteString("module " + string(units[modulePath].kind) + " " + modulePath + "\n")
 	}
 	return text.String()
 }

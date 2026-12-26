@@ -1,4 +1,4 @@
-module example.com/repo/api/logger
+module example.com/repo/api/features/logger
 
 go 1.26.0
 
