@@ -17,6 +17,8 @@ import (
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/kk-forge-engineering/go-lint/v6/shared/testkit"
 )
 
 // scannedLayers lists the layers whose imports the module-wide checks count. An entrypoint takes an entity's type from
@@ -97,11 +99,11 @@ func scanFile(module goModule, fset *token.FileSet, path string, found, ports mo
 		return err
 	}
 	from := placeOf(filepath.ToSlash(rel))
-	if from == nil {
+	if from == nil || testkit.IsDir(from.dir) {
 		return nil
 	}
 	file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-	if err != nil || file.Name.Name == "main" || strings.HasSuffix(file.Name.Name, "_testing") {
+	if err != nil || file.Name.Name == "main" {
 		return nil //nolint:nilerr // The compiler reports a file that does not parse.
 	}
 	for _, spec := range file.Imports {

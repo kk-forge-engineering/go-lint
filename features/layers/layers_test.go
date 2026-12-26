@@ -44,3 +44,26 @@ func TestImportsKeyChangesWithTheModulesOfTheRepository(t *testing.T) {
 		t.Errorf("ImportsKey gave %s with and without the api app", withAPI)
 	}
 }
+
+func TestImportsKeyIgnoresDeviceInPlaceOfSiblingModule(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.CopyFS(repo, os.DirFS(analysistest.TestData()+"/repo")); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(repo, "apps", "device")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(os.DevNull, filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	useCases := layers.New(layers.Options{})
+	want, err := useCases.ImportsKey(analysistest.TestData() + "/repo/apps/web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := useCases.ImportsKey(filepath.Join(repo, "apps", "web"))
+	if err != nil || got != want {
+		t.Errorf("ImportsKey = %q, %v, want %q", got, err, want)
+	}
+}

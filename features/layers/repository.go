@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/kk-forge-engineering/go-lint/v6/shared/metadata"
 )
 
 // unitKind tells an app from a package by the folder that holds its Go module, as architecture/core.md lays out a
@@ -59,8 +61,12 @@ func modulesOf(repo string) map[string]unitKind {
 	for _, kind := range []unitKind{appUnit, packageUnit} {
 		entries, _ := os.ReadDir(filepath.Join(repo, string(kind)))
 		for _, entry := range entries {
-			data, err := os.ReadFile(filepath.Join(repo, string(kind), entry.Name(), "go.mod"))
-			if entry.IsDir() && err == nil {
+			if !entry.IsDir() {
+				continue
+			}
+			dir := filepath.Join(repo, string(kind), entry.Name())
+			data, err := metadata.ReadFile(os.DirFS(dir), "go.mod")
+			if err == nil {
 				kinds[modfile.ModulePath(data)] = kind
 			}
 		}
@@ -71,12 +77,19 @@ func modulesOf(repo string) map[string]unitKind {
 
 // appImported returns the path of the app module an import path sits in, or "" when it sits in none.
 func appImported(kinds map[string]unitKind, importPath string) string {
-	for modulePath, kind := range kinds {
-		if kind == appUnit && (importPath == modulePath || strings.HasPrefix(importPath, modulePath+"/")) {
-			return modulePath
+	for {
+		switch kinds[importPath] {
+		case appUnit:
+			return importPath
+		case packageUnit:
+			return ""
 		}
+		slash := strings.LastIndexByte(importPath, '/')
+		if slash < 0 {
+			return ""
+		}
+		importPath = importPath[:slash]
 	}
-	return ""
 }
 
 // checkAppImports reports each import of another app's module. Another app's source is forbidden: code two apps use

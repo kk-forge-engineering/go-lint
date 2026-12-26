@@ -16,6 +16,9 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/kk-forge-engineering/go-lint/v6/shared/metadata"
+	"github.com/kk-forge-engineering/go-lint/v6/shared/testkit"
 )
 
 // analyzer reports each import that breaks the layers or another module's surface, and each cmd/ package that is more
@@ -106,15 +109,17 @@ func checkFile(pass *analysis.Pass, module goModule, dir string, file *ast.File,
 		}
 		// A test drives the clock and the environment itself. A test kit, the package <package>_testing, follows the
 		// layer of the package it serves, but it may set them up as a test does.
-		isTestKitFile := strings.HasSuffix(file.Name.Name, "_testing")
+		if isTest || testkit.IsDir(dir) {
+			return
+		}
 		isInfra := from.layer == "infra" || from.isFeatureInfra()
-		if !isTest && !isTestKitFile && !isInfra {
+		if !isInfra {
 			checkEnvironment(pass, *from, file)
 		}
-		if !isTest && !isTestKitFile && isInfra && isPackageModule(module.root) {
+		if isInfra && isPackageModule(module.root) {
 			checkPackageEnvironment(pass, file)
 		}
-		if !isTest && !isTestKitFile && from.layer == "features" && from.dir == from.module && !isGenerated(pass, file) {
+		if from.layer == "features" && from.dir == from.module && !isGenerated(pass, file) {
 			checkSurface(pass, *from, file)
 		}
 	}
@@ -202,7 +207,7 @@ func moduleOf(dir string) (goModule, error) {
 		return found.(goModule), nil
 	}
 	for root := dir; ; root = filepath.Dir(root) {
-		data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+		data, err := metadata.ReadFile(os.DirFS(root), "go.mod")
 		if err == nil {
 			module := goModule{root: root, path: modfile.ModulePath(data)}
 			modules.Store(dir, module)
@@ -259,7 +264,8 @@ func (m goModule) importProblem(from place, spec *ast.ImportSpec, isTest, isComp
 	}
 	// A test also imports a surface's test kit, the package <name>_testing right inside it, as in
 	// features/batch/infra/infra_testing for the surface features/batch/infra.
-	if isTest && (isTestKit(dir, to.module) || to.isFeatureInfra() && isTestKit(dir, to.module+"/infra")) {
+	parent := path.Dir(dir)
+	if isTest && testkit.IsDir(dir) && (parent == to.module || to.isFeatureInfra() && parent == to.module+"/infra") {
 		return ""
 	}
 	if to.isFeatureInfra() {
@@ -388,12 +394,6 @@ func placeOf(dir string) *place {
 		return &place{layer: layer, module: layer, dir: dir}
 	}
 	return &place{layer: layer, module: layer + "/" + parts[1], dir: dir}
-}
-
-// isTestKit returns whether dir is the test kit of the package at surface: the package <name>_testing directly inside
-// it, where <name> is the surface's own folder name.
-func isTestKit(dir, surface string) bool {
-	return dir == surface+"/"+path.Base(surface)+"_testing"
 }
 
 // isGenerated returns whether a generator wrote a file, such as a protocol buffer's, which is no code a feature's author

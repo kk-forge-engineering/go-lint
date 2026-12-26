@@ -66,12 +66,10 @@ func goLint(t *testing.T, args ...string) (string, int) {
 	return goLintIn(t, "testdata/consumer", t.TempDir(), args...)
 }
 
-// readInputs reads, once per test process, every file a go_lint run depends on. go test keys its cache only on the
-// files the test process opens, and only from m.Run on, while go_lint reads a module in a process of its own and is
-// built by go build, which go test does not see. Reading the testdata modules and go_lint's own source here lets an
-// edit to either run the tests again.
+// readInputs opens the source directories below and their fixtures during m.Run so go test tracks changes
+// to files that go build and the separate go_lint process read.
 var readInputs = sync.OnceValue(func() error {
-	for _, dir := range []string{"../../features", "../../infra", "../../entrypoints", "../../cmd"} {
+	for _, dir := range []string{"../../features", "../../shared", "../../infra", "../../entrypoints", "../../cmd"} {
 		if err := readAll(dir); err != nil {
 			return err
 		}
