@@ -66,12 +66,10 @@ func goLint(t *testing.T, args ...string) (string, int) {
 	return goLintIn(t, "testdata/consumer", t.TempDir(), args...)
 }
 
-// readInputs reads, once per test process, every file a go_lint run depends on. go test keys its cache only on the
-// files the test process opens, and only from m.Run on, while go_lint reads a module in a process of its own and is
-// built by go build, which go test does not see. Reading the testdata modules and go_lint's own source here lets an
-// edit to either run the tests again.
+// readInputs opens the source directories below and their fixtures during m.Run so go test tracks changes
+// to files that go build and the separate go_lint process read.
 var readInputs = sync.OnceValue(func() error {
-	for _, dir := range []string{"testdata", "../../features", "../../infra", "../../entrypoints", "../../cmd"} {
+	for _, dir := range []string{"../../features", "../../infra", "../../entrypoints", "../../cmd"} {
 		if err := readAll(dir); err != nil {
 			return err
 		}
@@ -171,11 +169,21 @@ func TestRunReplacesAConfigurationFileFoundInItsCache(t *testing.T) {
 	}
 }
 
-// golangci-lint keys the cached result of a package on its own files and its imports. The result of an entities
-// package also depends on the packages that import it, so a second run must not reuse it.
-func TestRunReportsAnEntityThatLostAConsumerSinceTheCachedRun(t *testing.T) {
-	module, home := t.TempDir(), t.TempDir()
-	write := func(path, content string) {
+func TestRunIgnoresAnEmptySiblingModule(t *testing.T) {
+	repo := t.TempDir()
+	write := fixtureWriter(t, repo)
+	write("go.work", "go 1.26.0\n\nuse ./apps/web\n")
+	write("apps/unused/go.mod", "")
+	write("apps/web/go.mod", "module example.com/web\n\ngo 1.26.0\n")
+	write("apps/web/web.go", "package web\n\nimport _ \"fmt\"\n")
+	if output, code := goLintIn(t, filepath.Join(repo, "apps/web"), t.TempDir(), "run", "."); code != 0 {
+		t.Fatalf("go-lint exited %d, want 0\n%s", code, output)
+	}
+}
+
+func fixtureWriter(t *testing.T, module string) func(string, string) {
+	t.Helper()
+	return func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(module, path)), 0o755); err != nil {
 			t.Fatal(err)
@@ -184,10 +192,23 @@ func TestRunReportsAnEntityThatLostAConsumerSinceTheCachedRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func cachedRunFixture(t *testing.T, module string) func(string, string) {
+	t.Helper()
+	write := fixtureWriter(t, module)
 	write("go.mod", "module example.com/shift\n\ngo 1.26.0\n")
 	write("entities/user/user.go", "package user\n")
-	write("features/a/a.go", "package a\n\nimport _ \"example.com/shift/entities/user\"\n")
 	write("features/b/b.go", "package b\n\nimport _ \"example.com/shift/entities/user\"\n")
+	return write
+}
+
+// golangci-lint keys the cached result of a package on its own files and its imports. The result of an entities
+// package also depends on the packages that import it, so a second run must not reuse it.
+func TestRunReportsAnEntityThatLostAConsumerSinceTheCachedRun(t *testing.T) {
+	module, home := t.TempDir(), t.TempDir()
+	write := cachedRunFixture(t, module)
+	write("features/a/a.go", "package a\n\nimport _ \"example.com/shift/entities/user\"\n")
 	if output, code := goLintIn(t, module, home, "run", "./..."); code != 0 {
 		t.Fatalf("go-lint run with two consumers exited %d, want 0\n%s", code, output)
 	}
@@ -204,20 +225,9 @@ func TestRunReportsAnEntityThatLostAConsumerSinceTheCachedRun(t *testing.T) {
 // stay the same, so only the port's imports in the cache key make the second run report the infra's import.
 func TestRunReportsAFeatureInfraImportThePortDroppedSinceTheCachedRun(t *testing.T) {
 	module, home := t.TempDir(), t.TempDir()
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(module, path)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(module, path), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("go.mod", "module example.com/shift\n\ngo 1.26.0\n")
-	write("entities/user/user.go", "package user\n")
+	write := cachedRunFixture(t, module)
 	write("features/a/port/port.go", "package port\n\nimport _ \"example.com/shift/entities/user\"\n")
 	write("features/a/infra/infra.go", "package infra\n\nimport _ \"example.com/shift/entities/user\"\n")
-	write("features/b/b.go", "package b\n\nimport _ \"example.com/shift/entities/user\"\n")
 	if output, code := goLintIn(t, module, home, "run", "./..."); code != 0 {
 		t.Fatalf("go-lint run with the port naming entities/user exited %d, want 0\n%s", code, output)
 	}

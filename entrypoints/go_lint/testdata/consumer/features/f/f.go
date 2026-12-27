@@ -9,7 +9,7 @@ func init() {
 }
 
 // Fetch asks the server for its page.
-func (UseCases) Fetch() error {
+func (Fixture) Fetch() error {
 	request, err := http.NewRequest(http.MethodGet, "https://example.com", nil)
 	if err != nil {
 		return err
@@ -20,3 +20,5 @@ func (UseCases) Fetch() error {
 	}
 	return response.Body.Close()
 }
+
+type Fixture struct{}

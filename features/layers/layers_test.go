@@ -16,14 +16,10 @@ func TestAnalyzerReportsEachProblemOfTheFixture(t *testing.T) {
 	// analyzer names, and the layers analyzer reports in them.
 	analyzer := *layers.New(layers.Options{}).Analyzer()
 	analyzer.Name = "buildtag"
-	analysistest.Run(t, analysistest.TestData()+"/app", &analyzer, "./...")
-}
-
-func TestAnalyzerReportsEachProblemBetweenTheAppsAndPackagesOfARepository(t *testing.T) {
-	analyzer := *layers.New(layers.Options{}).Analyzer()
-	analyzer.Name = "buildtag"
-	for _, module := range []string{"repo/apps/api", "repo/apps/web", "repo/packages/logger", "standalone/packages/lib"} {
-		analysistest.Run(t, analysistest.TestData()+"/"+module, &analyzer, "./...")
+	for _, module := range []string{"app", "repo/apps/api", "repo/apps/web", "repo/packages/logger", "standalone/packages/lib"} {
+		t.Run(module, func(t *testing.T) {
+			analysistest.Run(t, analysistest.TestData()+"/"+module, &analyzer, "./...")
+		})
 	}
 }
 

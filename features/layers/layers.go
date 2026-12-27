@@ -106,15 +106,17 @@ func checkFile(pass *analysis.Pass, module goModule, dir string, file *ast.File,
 		}
 		// A test drives the clock and the environment itself. A test kit, the package <package>_testing, follows the
 		// layer of the package it serves, but it may set them up as a test does.
-		isTestKitFile := strings.HasSuffix(file.Name.Name, "_testing")
+		if isTest || strings.HasSuffix(file.Name.Name, "_testing") {
+			return
+		}
 		isInfra := from.layer == "infra" || from.isFeatureInfra()
-		if !isTest && !isTestKitFile && !isInfra {
+		if !isInfra {
 			checkEnvironment(pass, *from, file)
 		}
-		if !isTest && !isTestKitFile && isInfra && isPackageModule(module.root) {
+		if isInfra && isPackageModule(module.root) {
 			checkPackageEnvironment(pass, file)
 		}
-		if !isTest && !isTestKitFile && from.layer == "features" && from.dir == from.module && !isGenerated(pass, file) {
+		if from.layer == "features" && from.dir == from.module && !isGenerated(pass, file) {
 			checkSurface(pass, *from, file)
 		}
 	}
@@ -153,7 +155,7 @@ func checkImports(pass *analysis.Pass, module goModule, from place, file *ast.Fi
 	isCompose := from.layer == "entrypoints" && from.dir == from.module && from.dir != "entrypoints" &&
 		filepath.Base(pass.Fset.Position(file.Package).Filename) == "compose.go"
 	// A scan that fails leaves the list empty, so each entity import of a feature's infra is reported, never passed.
-	ports, _ := portsOf(module)
+	_, ports, _ := importsOf(module)
 	for _, spec := range file.Imports {
 		if problem := module.importProblem(from, spec, isTest, isCompose, ports[from.module]); problem != "" {
 			pass.Reportf(spec.Pos(), "%s", problem)
@@ -366,24 +368,15 @@ type place struct {
 	dir string
 }
 
-// inModule returns the path of a place inside its module, such as "infra/db" for features/a/infra/db, or "".
-func (p place) inModule() string {
-	inside, _ := strings.CutPrefix(p.dir, p.module+"/")
-	if inside == p.dir {
-		return ""
-	}
-	return inside
-}
-
 // isFeatureInfra returns whether a place sits in a feature's own infra: the package features/<x>/infra or one under it.
 func (p place) isFeatureInfra() bool {
-	inside := p.inModule()
-	return p.layer == "features" && (inside == "infra" || strings.HasPrefix(inside, "infra/"))
+	infra := p.module + "/infra"
+	return p.layer == "features" && (p.dir == infra || strings.HasPrefix(p.dir, infra+"/"))
 }
 
 // isPort returns whether a place is a feature's port: the package features/<x>/port.
 func (p place) isPort() bool {
-	return p.layer == "features" && p.inModule() == "port"
+	return p.layer == "features" && p.dir == p.module+"/port"
 }
 
 // placeOf returns where a folder from the Go module root sits, or nil outside the layers.

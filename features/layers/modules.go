@@ -39,24 +39,14 @@ type scan struct {
 	err   error
 }
 
-// importsOf returns the module imports of the Go module. It reads every file in features, orchestration and entities,
+// importsOf returns the module and port imports. It reads every file in features, orchestration and entities,
 // for every system and build tag, but no test file and no file of package main, such as a generator behind
 // `//go:build ignore`. It skips a nested Go module and the files and folders the go tool ignores.
-func importsOf(module goModule) (moduleImports, error) {
+func importsOf(module goModule) (moduleImports, moduleImports, error) {
 	entry, _ := scans.LoadOrStore(module.root, &scan{})
 	cached := entry.(*scan)
 	cached.once.Do(func() { cached.imports, cached.ports, cached.err = scanImports(module) })
-	return cached.imports, cached.err
-}
-
-// portsOf returns, per feature module, the entities modules its port package imports: the entities that feature's
-// infra may import.
-func portsOf(module goModule) (moduleImports, error) {
-	if _, err := importsOf(module); err != nil {
-		return nil, err
-	}
-	entry, _ := scans.Load(module.root)
-	return entry.(*scan).ports, nil
+	return cached.imports, cached.ports, cached.err
 }
 
 func scanImports(module goModule) (moduleImports, moduleImports, error) {
@@ -179,7 +169,7 @@ func checkModule(pass *analysis.Pass, module goModule, dir string) error {
 	if first == nil {
 		return nil
 	}
-	imports, err := importsOf(module)
+	imports, _, err := importsOf(module)
 	if err != nil {
 		return err
 	}
@@ -254,11 +244,7 @@ func (*UseCases) ImportsKey(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	imports, err := importsOf(module)
-	if err != nil {
-		return "", err
-	}
-	ports, err := portsOf(module)
+	imports, ports, err := importsOf(module)
 	if err != nil {
 		return "", err
 	}

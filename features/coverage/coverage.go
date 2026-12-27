@@ -3,8 +3,8 @@ package coverage
 
 import (
 	"io"
-	"math"
 	"path"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/cover"
@@ -41,5 +41,6 @@ func (*UseCases) Total(profile io.Reader) (float64, error) {
 	if statements == 0 {
 		return 0, nil
 	}
-	return math.Round(1000*float64(run)/float64(statements)) / 10, nil
+	percent := 100 * float64(run) / float64(statements)
+	return strconv.ParseFloat(strconv.FormatFloat(percent, 'f', 1, 64), 64)
 }

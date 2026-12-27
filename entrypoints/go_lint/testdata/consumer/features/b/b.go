@@ -3,6 +3,8 @@ package b
 import "os"
 
 // Clean removes the scratch file.
-func (UseCases) Clean() {
+func (Fixture) Clean() {
 	os.Remove("scratch")
 }
+
+type Fixture struct{}
