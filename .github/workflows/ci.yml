@@ -8,5 +8,5 @@ on:
     types: [opened, synchronize, reopened]
 jobs:
   ci:
-    uses: kk-forge-engineering/gh-actions/.github/workflows/ci.yml@v4
+    uses: kk-forge-engineering/gh-actions/.github/workflows/ci.yml@v6
     permissions: { contents: read, pull-requests: read }

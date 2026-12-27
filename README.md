@@ -118,4 +118,4 @@ A test file, in `cmd/` too, is held only to the surface rule, the HTTP server fr
 
 ## Release
 
-Raise `VERSION` in a PR. A release that fails code the last release passed, such as a new rule, is a new major, and a new major changes the module path to `/v<major>` in `go.mod`, every import and the install key above. After the merge, the owner tags `v<VERSION>` on `main` and pushes the tag.
+Raise `VERSION` in a PR. Move the Unreleased entries in [CHANGELOG.md](CHANGELOG.md) to a dated section with the heading `## [X.Y.Z] - YYYY-MM-DD`. A release that fails code the last release passed, such as a new rule, is a new major, and a new major changes the module path to `/v<major>` in `go.mod`, every import and the install key above. After the merge, the owner tags `v<VERSION>` on `main` and pushes the tag. Copy the version section's contents into the GitHub Release notes.
