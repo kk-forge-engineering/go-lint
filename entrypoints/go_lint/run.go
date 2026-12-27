@@ -104,9 +104,12 @@ func prepare(args []string) error {
 		return err
 	}
 	register.Plugin("layers", func(any) (register.LinterPlugin, error) {
+		// GetLoadMode asks golangci-lint for type information. The analyzer resolves imports, names and
+		// calls through the type information.
 		return plugin{analyzer: layersUseCases.Analyzer(), loadMode: register.LoadModeTypesInfo}, nil
 	})
 	register.Plugin("doccomments", func(any) (register.LinterPlugin, error) {
+		// GetLoadMode asks golangci-lint for the syntax alone. The analyzer reads only the comments.
 		return plugin{analyzer: doccomments.New(doccomments.Options{}).Analyzer(), loadMode: register.LoadModeSyntax}, nil
 	})
 	os.Args = slices.Concat([]string{os.Args[0], args[0], "--config", file}, args[1:])
